@@ -209,22 +209,45 @@ def _create_table_sql(conn, name, is_mysql):
     return str(CreateTable(tbl).compile(dialect=conn.dialect)).strip()
 
 
+def float_safe_select_list(columns):
+    """SELECT list for `columns` = [(name, mysql_type), ...]. MySQL sends a FLOAT as text rounded to 6
+    significant digits (2368.3333 -> 2368.33), so a dump taken that way is not an exact copy. Asking for
+    the same value as DOUBLE returns what is really stored; restoring it into the FLOAT column gives back
+    the identical bits."""
+    parts, changed = [], False
+    for col, typ in columns:
+        if str(typ).lower().startswith("float"):
+            parts.append(f"CAST({_q(col)} AS DOUBLE) AS {_q(col)}")
+            changed = True
+        else:
+            parts.append(_q(col))
+    return ", ".join(parts) if changed else "*"
+
+
+def _select_list(conn, name):
+    if conn.dialect.name != "mysql":
+        return "*"
+    cols = [(r[0], r[1]) for r in conn.exec_driver_sql(f"SHOW COLUMNS FROM {_q(name)}").fetchall()]
+    return float_safe_select_list(cols)
+
+
 def _iter_rows(conn, name):
     """Yield every row of a table in bounded-size pages (keyset pagination on a single integer primary key,
     else one streamed read - only small lookup tables lack such a key)."""
     import sqlalchemy as sa
+    sel = _select_list(conn, name)
     pk = sa.inspect(conn).get_pk_constraint(name).get("constrained_columns") or []
     if len(pk) == 1:
         col = pk[0]
         last = None
         while True:
             if last is None:
-                res = conn.exec_driver_sql(f"SELECT * FROM {_q(name)} ORDER BY {_q(col)} LIMIT {_ROWS_PER_PAGE}")
+                res = conn.exec_driver_sql(f"SELECT {sel} FROM {_q(name)} ORDER BY {_q(col)} LIMIT {_ROWS_PER_PAGE}")
             else:
                 res = conn.exec_driver_sql(
-                    f"SELECT * FROM {_q(name)} WHERE {_q(col)} > %s ORDER BY {_q(col)} LIMIT {_ROWS_PER_PAGE}"
+                    f"SELECT {sel} FROM {_q(name)} WHERE {_q(col)} > %s ORDER BY {_q(col)} LIMIT {_ROWS_PER_PAGE}"
                     if conn.dialect.name == "mysql" else
-                    f"SELECT * FROM {_q(name)} WHERE {_q(col)} > ? ORDER BY {_q(col)} LIMIT {_ROWS_PER_PAGE}",
+                    f"SELECT {sel} FROM {_q(name)} WHERE {_q(col)} > ? ORDER BY {_q(col)} LIMIT {_ROWS_PER_PAGE}",
                     (last,))
             keys = list(res.keys())
             rows = res.fetchall()
@@ -237,7 +260,7 @@ def _iter_rows(conn, name):
             if len(rows) < _ROWS_PER_PAGE:
                 return
     else:
-        res = conn.exec_driver_sql(f"SELECT * FROM {_q(name)}")
+        res = conn.exec_driver_sql(f"SELECT {sel} FROM {_q(name)}")
         while True:
             rows = res.fetchmany(_ROWS_PER_PAGE)
             if not rows:

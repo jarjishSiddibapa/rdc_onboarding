@@ -221,3 +221,14 @@ class TestAdminPage:
             login(client, admin.email)
             r = client.get(f"/admin/backups/{run.id}/download", follow_redirects=False)
             assert r.status_code == 302   # not served
+
+
+class TestFloatColumnsAreDumpedExactly:
+    """MySQL prints a FLOAT rounded to 6 digits (2368.3333 -> 2368.33); a backup must read it as DOUBLE."""
+
+    def test_float_columns_are_cast_to_double(self):
+        sel = db_backup.float_safe_select_list([("id", "int"), ("volume_used", "float"), ("name", "varchar(50)")])
+        assert sel == "`id`, CAST(`volume_used` AS DOUBLE) AS `volume_used`, `name`"
+
+    def test_tables_without_float_columns_keep_select_star(self):
+        assert db_backup.float_safe_select_list([("id", "int"), ("name", "varchar(50)")]) == "*"

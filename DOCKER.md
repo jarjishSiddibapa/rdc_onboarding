@@ -12,6 +12,7 @@ can be rebuilt or thrown away at any time.
 | `wsgi.py` | Production entry point (`run.py` stays for local development) |
 | `.dockerignore` | Keeps secrets, backups and uploads out of the image |
 | `docker/export.sh`, `docker/import.sh` | Pack everything into one file / set up a machine from it (section 4) |
+| `docker/pack.sh`, `docker/bundle-install.sh` | Pack the app images + data into one file that needs only Docker on the new machine (section 4a) |
 
 Requires Docker Engine 24+ with the Compose plugin (`docker compose version`), or Docker Desktop.
 
@@ -73,8 +74,36 @@ so also copy them off the server occasionally (Download button, or `docker compo
 
 ## 4. Moving to another machine / server
 
+### 4a. Docker only - no GitHub, no project folder (recommended)
+
+`docker/pack.sh` puts the application itself (the app image and the MySQL image), the database, the candidate
+documents, the Truein cache and `.env.docker` into ONE file. The new machine needs only Docker.
+
+**On this machine** (Git Bash, project folder; Docker Desktop running):
+```bash
+./docker/pack.sh                                     # from the running Docker stack
+./docker/pack.sh --sql backups/rdc_onboarding-XXXX.sql --uploads app/static/uploads   # from the non-Docker install's backup
+```
+-> `rdc-bundle-<date>.tar` (about 1 GB; the images are most of it).
+
+**On the new machine** (Docker with the Compose plugin; Linux shell, or Git Bash on Windows):
+```bash
+tar -xf rdc-bundle-XXXX.tar && cd rdc-bundle-XXXX
+./install.sh http://<new-machine-address>:5000
+```
+`install.sh` loads the two images, starts the database, restores your data, starts the app and copies in the
+documents. The address you pass is written to `.env.docker` AND to Admin -> Email Settings -> App address, so
+the Approve/Reject buttons in e-mails point at the new machine. It refuses to run over a database that already
+has users. Afterwards `docker compose up -d | down | logs -f app` work from that folder.
+
+Then switch the OLD install off (two live copies would both push hires to Truein) and delete the bundle from both
+machines. To update the app later: build a new bundle and install it, or `docker load` the new image and
+`docker compose up -d` (the data lives in volumes and is kept).
+
+### 4b. With the project folder (git clone)
+
 Everything that makes the install yours - database, candidate documents, Truein cache and `.env.docker` -
-goes into ONE file.
+goes into ONE file; the new machine gets the code from git.
 
 **On the old machine** (Docker stack running), in the project folder:
 ```bash

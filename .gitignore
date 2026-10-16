@@ -66,3 +66,6 @@ backups/
 .env.docker
 rdc-migration-*/
 rdc-migration-*.tar.gz
+
+# Transfer bundles made by docker/pack.sh (personal data + passwords)
+rdc-bundle-*

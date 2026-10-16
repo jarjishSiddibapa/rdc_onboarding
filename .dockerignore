@@ -39,3 +39,4 @@ Dockerfile
 docker-compose*.yml
 docker/
 rdc-migration-*
+rdc-bundle-*

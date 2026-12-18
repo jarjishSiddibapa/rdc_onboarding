@@ -1,0 +1,8 @@
+{# Tab bar shared by every HR Trackers page. Pass `tab` = overview | logs | data | contacts | settings #}
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:22px;border-bottom:1px solid var(--c-border);padding-bottom:12px;">
+  {% for key, label, ep in [('overview', 'Overview & schedules', 'trackers.index'), ('logs', 'Logs', 'trackers.logs'),
+                            ('data', 'Stored data', 'trackers.data'), ('contacts', 'Plant contacts', 'trackers.contacts'),
+                            ('settings', 'Settings', 'trackers.settings')] %}
+  <a href="{{ url_for(ep) }}" class="btn btn-sm {% if tab == key %}btn-primary{% else %}btn-ghost{% endif %}">{{ label }}</a>
+  {% endfor %}
+</div>

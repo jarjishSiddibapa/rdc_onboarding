@@ -686,17 +686,81 @@ class TestManpowerInApprovalEmail:
 
     def test_the_approval_mail_carries_role_current_and_maximum(self, db, app):
         (text, html), = self._send(db, app, current=2, fixed=4)
-        assert "Manpower - Technical at Plant One" in text
-        assert "Current: 2   Maximum allowed: 4   After this hire: 3 (within the maximum)" in text
-        assert ("<th" in html and "Technical" in html and "Within the maximum" in html
-                and html.index("Current") < html.index("Maximum") < html.index("After this hire"))
+        assert "Plant One - Technical: Current 2, Maximum 4, After this hire 3 (within the maximum)" in text
+        assert ("<th" in html and "Technical" in html and "Within max" in html
+                and html.index("Current") < html.index(">Max<") < html.index("After this hire"))
         assert "Approve" in html            # the buttons are still there, after the table
         assert html.index("After this hire") < html.index(">Approve<")
 
     def test_the_special_approval_mail_shows_it_is_over(self, db, app):
         (text, html), = self._send(db, app, current=4, fixed=4)
-        assert "over the maximum by 1" in text and "Over the maximum by 1" in html
+        assert "over the maximum by 1" in text and "Over by 1" in html
 
     def test_other_companies_get_no_manpower_block(self, db, app):
         (text, html), = self._send(db, app, current=1, fixed=4, company="ROBO")
         assert "Manpower" not in text and "Manpower" not in html
+
+
+def html_has_one_row(html):
+    return html.count("<tr>") == 2        # header + the plant's own line
+
+
+class TestManpowerRegionRow:
+    """The approval mail also shows the same role summed over the plant's whole region (cluster)."""
+    FD = TestManpowerInApprovalEmail.FD
+
+    def _region(self, db, own_current=2, other_current=3, other_allowed=5, fixed=4):
+        from unittest.mock import patch
+        from app.models import ClusterNameMapping, Designation, PlantDvtMapping, MatchConfidence
+        cat = _cat(db, "Technical")
+        t = _tier(db, "3000-5000 m3", 3000, 5000)
+        db.session.add(NormRequirement(tier_id=t.id, norm_role_category_id=cat.id,
+                                       requirement_type=NormRequirementType.FIXED, fixed_count=fixed))
+        db.session.add(Designation(name="Field Technician", company="RDC", norm_category_id=cat.id))
+        cl = ClusterNameMapping(canonical_cluster_name="Hyderabad")
+        db.session.add(cl)
+        db.session.flush()
+        for name, code in (("Plant One", "P1"), ("Plant Two", "P2"), ("Plant Three", "P3")):
+            db.session.add(PlantDvtMapping(plant_location_name=name, dvt_plant_code=code, cluster_id=cl.id,
+                                           match_confidence=MatchConfidence.AUTO_EXACT))
+        db.session.flush()
+        S = lambda k, cur, mx: StaffingSnapshot(scope=NormScope.PLANT, location_key=k, norm_role_category_id=cat.id,
+                                                current_headcount=cur, allowed_headcount=mx,
+                                                computed_at=datetime(2026, 10, 20, 2, 0, 0))
+        db.session.add_all([S("Plant One", own_current, 99),          # own plant: the gate's figures win
+                            S("Plant Two", other_current, other_allowed),
+                            S("Plant Three", 7, None)])               # no maximum known: left out of both totals
+        db.session.commit()
+        return patch("app.services.staffing_norms.dvt.get_average_plant_volume", return_value=4000.0)
+
+    def test_region_line_sums_the_plants_and_leaves_out_unknown_ones(self, db):
+        from app.services.staffing_norms import manpower_summary
+        with self._region(db):
+            mp = manpower_summary(self.FD)
+        rg = mp["region"]
+        assert rg["location"] == "Hyderabad"
+        assert (rg["current"], rg["allowed"], rg["after"], rg["over"]) == (2 + 3, 4 + 5, 6, False)
+        assert (rg["plants"], rg["left_out"]) == (2, 1)
+
+    def test_region_over_the_maximum(self, db):
+        from app.services.staffing_norms import manpower_summary
+        with self._region(db, own_current=4, other_current=5, other_allowed=5):
+            rg = manpower_summary(self.FD)["region"]
+        assert rg["over"] is True and rg["after"] == 10 and rg["allowed"] == 9
+
+    def test_mail_shows_plant_row_then_cluster_row(self, db):
+        from app.utils import _manpower_html, _manpower_text
+        from app.services.staffing_norms import manpower_summary
+        with self._region(db):
+            mp = manpower_summary(self.FD)
+        text, html = " ".join(_manpower_text(mp)), _manpower_html(mp)
+        assert "Plant One - Technical: Current 2, Maximum 4" in text
+        assert "Hyderabad Cluster - Technical: Current 5, Maximum 9, After this hire 6" in text
+        assert html.index("Plant One") < html.index("Hyderabad Cluster") and "Plant / Cluster" in html
+
+    def test_plant_without_a_region_shows_only_its_own_row(self, db):
+        from app.utils import _manpower_html
+        from app.services.staffing_norms import manpower_summary
+        with TestManpowerInApprovalEmail()._plant(db, current=1):
+            mp = manpower_summary(self.FD)
+        assert mp["region"] is None and html_has_one_row(_manpower_html(mp))

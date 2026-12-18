@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from '_macros.html' import render_pagination %}
+{% block title %}Tracker logs — RDC Associates Hiring{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}" class="bc-item">Dashboard</a>
+  <span class="bc-sep">/</span>
+  <a href="{{ url_for('trackers.index') }}" class="bc-item">HR Trackers</a>
+  <span class="bc-sep">/</span>
+  <span class="bc-item bc-current">Logs</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% set tab = 'logs' %}
+<div style="max-width:1180px;">
+  <h1 class="page-title">Tracker logs</h1>
+  <p class="page-sub">Every build and send — automatic, manual and test — with who it went to and what happened.</p>
+  <div style="height:14px;"></div>
+  {% include "trackers/_nav.html" %}
+
+  <form method="GET" class="card" style="padding:16px 18px;margin-bottom:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px;align-items:end;">
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">What</label>
+      <select class="inp" name="tracker" style="font-size:13px;">
+        <option value="">All</option>
+        {% for k, label in labels.items() %}<option value="{{ k }}" {% if f.tracker == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">Schedule</label>
+      <select class="inp" name="schedule_id" style="font-size:13px;">
+        <option value="">All</option>
+        {% for s in schedules %}<option value="{{ s.id }}" {% if f.schedule_id == s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">How</label>
+      <select class="inp" name="how" style="font-size:13px;">
+        <option value="">All</option>
+        <option value="schedule" {% if f.how == 'schedule' %}selected{% endif %}>Automatic</option>
+        <option value="manual" {% if f.how == 'manual' %}selected{% endif %}>Manual</option>
+        <option value="test" {% if f.how == 'test' %}selected{% endif %}>Test</option>
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">Result</label>
+      <select class="inp" name="status" style="font-size:13px;">
+        <option value="">All</option>
+        <option value="success" {% if f.status == 'success' %}selected{% endif %}>Done</option>
+        <option value="failed" {% if f.status == 'failed' %}selected{% endif %}>Failed</option>
+        <option value="running" {% if f.status == 'running' %}selected{% endif %}>Running</option>
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">From</label>
+      <input type="text" class="inp ddmm-date" data-name="date_from" value="{{ f.date_from }}" placeholder="DD/MM/YYYY" style="font-size:13px;"/>
+    </div>
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">To</label>
+      <input type="text" class="inp ddmm-date" data-name="date_to" value="{{ f.date_to }}" placeholder="DD/MM/YYYY" style="font-size:13px;"/>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+      <a href="{{ url_for('trackers.logs') }}" class="btn btn-ghost btn-sm">Clear</a>
+    </div>
+  </form>
+
+  <div class="card" style="padding:0;overflow:hidden;">
+    <div style="overflow-x:auto;">
+      <table class="tbl" style="width:100%;">
+        <thead><tr><th>Started</th><th>What</th><th>How</th><th>Period</th><th>Sent to</th><th>Result</th><th style="text-align:right;">Details</th></tr></thead>
+        <tbody>
+        {% for r in runs %}
+          <tr>
+            <td style="white-space:nowrap;">{{ r.started_at|ist }}</td>
+            <td>{{ labels[r.tracker] }}{% if r.schedule_name %}<div style="font-size:11.5px;color:var(--c-text-4);">{{ r.schedule_name }}</div>{% endif %}</td>
+            <td>{{ {'schedule': 'Automatic', 'manual': 'Manual', 'test': 'Test'}[r.triggered_by] }}</td>
+            <td style="font-size:12px;white-space:nowrap;">{% if r.period_from %}{{ r.period_from.strftime('%d/%m') }} – {{ r.period_to.strftime('%d/%m/%Y') }}{% else %}—{% endif %}</td>
+            <td style="font-size:12px;max-width:240px;word-break:break-word;">
+              {% if r.to_list %}{{ r.to_list }}{% if r.cc_list %}<div style="color:var(--c-text-4);">cc {{ r.cc_list }}</div>{% endif %}{% else %}—{% endif %}
+            </td>
+            <td>
+              {% if r.status == 'success' %}<span style="color:var(--c-success);font-weight:600;">{{ 'Sent' if r.mail_status == 'sent' else 'Done' }}</span>
+              {% elif r.status == 'running' %}<span style="color:var(--c-warn);font-weight:600;">Running…</span>{% if r.progress %}<div style="font-size:11.5px;color:var(--c-text-4);max-width:260px;">{{ r.progress }}</div>{% endif %}
+              {% else %}<span style="color:var(--c-danger);font-weight:600;">Failed</span>
+                <div style="font-size:11.5px;color:var(--c-text-4);max-width:300px;">{{ (r.message or '')[:140] }}</div>{% endif %}
+            </td>
+            <td style="text-align:right;"><a class="btn btn-sm btn-secondary" href="{{ url_for('trackers.run_detail', run_id=r.id) }}">Open</a></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" style="text-align:center;color:var(--c-text-4);padding:32px;">No runs match.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ render_pagination(pagination, pg_base) }}
+  </div>
+</div>
+
+{% if running %}
+<script>
+  (function () {
+    var t = setInterval(function () {
+      fetch("{{ url_for('trackers.status') }}", {busy: false}).then(function (r) { return r.json(); })
+        .then(function (d) { if (!d.running) { clearInterval(t); window.location.reload(); } }).catch(function () {});
+    }, 5000);
+  })();
+</script>
+{% endif %}
+{% endblock %}

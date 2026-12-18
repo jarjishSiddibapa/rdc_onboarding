@@ -429,6 +429,7 @@ def create_app():
     from .admin import admin_bp
     from .exports import exports_bp
     from .profile import profile_bp
+    from .trackers import trackers_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
@@ -436,6 +437,7 @@ def create_app():
     app.register_blueprint(admin_bp)
     app.register_blueprint(exports_bp)
     app.register_blueprint(profile_bp)
+    app.register_blueprint(trackers_bp)
 
     # ── Custom error pages ───────────────────────────────────────────────────
     from flask import render_template as _render
@@ -476,5 +478,9 @@ def create_app():
     # ── Automatic database backup (Admin -> Database Backup; on/off + time are admin settings) ──
     from .services.db_backup import start_backup_scheduler
     start_backup_scheduler(app)
+
+    # ── HR trackers: daily Truein data refresh + the schedules set in Trackers -> Schedules ──
+    from .services.trackers import start_tracker_scheduler
+    start_tracker_scheduler(app)
 
     return app

@@ -479,14 +479,36 @@ def manpower_for_email(req):
         return None
 
 
+def _cluster_label(name):
+    """"<region> Cluster" - the word Cluster is always part of the label."""
+    name = str(name or "").strip()
+    return name if name.lower().endswith("cluster") else f"{name} Cluster"
+
+
+def _manpower_rows(mp):
+    """[(location label, role, current, maximum, after, over)] - the plant line, then the region (cluster) line."""
+    role = mp["role"]
+    if mp.get("scope") == "PLANT":
+        rows = [(mp["location"], role, mp["current"], mp["allowed"], mp["after"], mp["over"])]
+        rg = mp.get("region")
+        if rg:
+            rows.append((_cluster_label(rg["location"]), role, rg["current"], rg["allowed"], rg["after"], rg["over"]))
+        return rows
+    return [(_cluster_label(mp["location"]), role, mp["current"], mp["allowed"], mp["after"], mp["over"])]
+
+
 def _manpower_text(mp):
     if not mp:
         return []
     if "note" in mp:
         return ["Manpower: " + mp["note"], ""]
-    status = f"over the maximum by {mp['after'] - mp['allowed']}" if mp["over"] else "within the maximum"
-    lines = [f"Manpower - {mp['role']} at {mp['location']}",
-             f"  Current: {mp['current']}   Maximum allowed: {mp['allowed']}   After this hire: {mp['after']} ({status})"]
+    lines = ["Manpower"]
+    for loc, role, cur, mx, after, over in _manpower_rows(mp):
+        status = f"over the maximum by {after - mx}" if over else "within the maximum"
+        lines.append(f"  {loc} - {role}: Current {cur}, Maximum {mx}, After this hire {after} ({status})")
+    rg = mp.get("region")
+    if rg and rg.get("left_out"):
+        lines.append(f"  (Region totals cover {rg['plants']} plant(s); {rg['left_out']} without a production figure not counted.)")
     if mp.get("volume") is not None:
         lines.append(f"  Plant production: {mp['volume']:,.0f} m3 a month (3-month average)"
                      + (f", bracket {mp['tier']}" if mp.get("tier") else ""))
@@ -499,21 +521,30 @@ def _manpower_html(mp):
         return ""
     if "note" in mp:
         return (f'<p style="font-size:12.5px;color:#667085;margin:0 0 18px;">Manpower: {escape(mp["note"])}</p>')
-    colour, text = ("#B42318", f"Over the maximum by {mp['after'] - mp['allowed']}") if mp["over"] else ("#067647", "Within the maximum")
-    th = 'style="padding:6px 12px;text-align:left;font-size:11px;color:#667085;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid #EAECF0;"'
-    td = 'style="padding:8px 12px;font-size:14px;color:#101828;font-weight:700;"'
-    cap = ""
+    th = ('style="padding:6px 6px;text-align:left;font-size:10.5px;color:#667085;text-transform:uppercase;'
+          'letter-spacing:.04em;border-bottom:1px solid #EAECF0;vertical-align:bottom;"')
+    td = 'style="padding:8px 6px;font-size:13px;color:#101828;font-weight:700;border-top:1px solid #EAECF0;vertical-align:top;"'
+    rows_html = ""
+    for loc, role, cur, mx, after, over in _manpower_rows(mp):
+        colour, text = ("#B42318", f"Over by {after - mx}") if over else ("#067647", "Within max")
+        rows_html += (f'<tr><td {td}>{escape(str(loc))}</td>'
+                      f'<td {td.replace("700", "500")}>{escape(str(role))}</td>'
+                      f'<td {td}>{cur}</td><td {td}>{mx}</td>'
+                      f'<td {td}>{after}<div style="font-size:11px;font-weight:600;color:{colour};">{text}</div></td></tr>')
+    notes = ""
+    rg = mp.get("region")
+    if rg and rg.get("left_out"):
+        notes += (f'<div style="font-size:12px;color:#667085;margin-top:6px;">Cluster totals cover {rg["plants"]} plant(s); '
+                  f'{rg["left_out"]} without a production figure not counted.</div>')
     if mp.get("volume") is not None:
-        cap = (f'<div style="font-size:12px;color:#667085;margin-top:6px;">Plant production {mp["volume"]:,.0f} m&sup3; a month (3-month average)'
-               + (f', bracket {escape(str(mp["tier"]))}' if mp.get("tier") else "") + '</div>')
+        notes += (f'<div style="font-size:12px;color:#667085;margin-top:6px;">Plant production {mp["volume"]:,.0f} m&sup3; a month (3-month average)'
+                  + (f', bracket {escape(str(mp["tier"]))}' if mp.get("tier") else "") + '</div>')
     return (
         '<div style="margin:0 0 20px;">'
-        f'<div style="font-size:13px;font-weight:700;color:#344054;margin-bottom:6px;">Manpower &mdash; {escape(str(mp["role"]))} at {escape(str(mp["location"]))}</div>'
-        '<table style="border-collapse:collapse;border:1px solid #EAECF0;border-radius:8px;">'
-        f'<tr><th {th}>Role</th><th {th}>Current</th><th {th}>Maximum</th><th {th}>After this hire</th></tr>'
-        f'<tr><td {td}>{escape(str(mp["role"]))}</td><td {td}>{mp["current"]}</td><td {td}>{mp["allowed"]}</td>'
-        f'<td {td}>{mp["after"]} <span style="font-size:12px;font-weight:600;color:{colour};">&middot; {text}</span></td></tr>'
-        f'</table>{cap}</div>')
+        '<div style="font-size:13px;font-weight:700;color:#344054;margin-bottom:6px;">Manpower</div>'
+        '<table style="border-collapse:collapse;border:1px solid #EAECF0;width:100%;">'
+        f'<tr><th {th}>Plant / Cluster</th><th {th}>Role</th><th {th}>Current</th><th {th}>Max</th><th {th}>After this hire</th></tr>'
+        f'{rows_html}</table>{notes}</div>')
 
 
 def render_email_text(body, links, manpower=None):

@@ -16,7 +16,7 @@ DRAFT -> PENDING_BH transition.
 from ..extensions import db
 from ..models import (
     NormRoleCategory, NormTier, NormRequirement, NormScope, NormSheet, NormRequirementType,
-    PlantDvtMapping, Designation, GateResult,
+    PlantDvtMapping, Designation, GateResult, StaffingSnapshot,
 )
 from ..integrations import dvt
 from . import headcount
@@ -184,16 +184,61 @@ def manpower_summary(form_data: dict) -> dict | None:
     if d.get("current_headcount") is None or d.get("allowed_headcount") is None:
         return {"note": d.get("message") or "Manpower figures are not available for this plant yet."}
     scope = d.get("scope")
-    return {
+    plant_name = d.get("plant_name")
+    out = {
         "role": d.get("norm_role_category_name"),
         "scope": scope,
-        "location": d.get("plant_name") if scope == "PLANT" else d.get("cluster_name"),
+        "location": plant_name if scope == "PLANT" else d.get("cluster_name"),
         "current": d["current_headcount"], "allowed": d["allowed_headcount"],
         "after": d["current_headcount"] + 1,
         "over": d["current_headcount"] + 1 > d["allowed_headcount"],
         "volume": d.get("volume_used") if scope == "PLANT" else None,
         "tier": d.get("tier_label"),
+        "region": None,
     }
+    try:
+        out["region"] = _region_manpower(d)
+    except Exception:
+        out["region"] = None    # the plant line alone is still worth sending
+    return out
+
+
+def _region_manpower(d: dict) -> dict | None:
+    """The same role's manpower summed over every plant of the plant's region (cluster), for the approval e-mail.
+    Only for plant-scope roles - a cluster-scope role's own line already IS the region. Plants whose maximum can't
+    be worked out (no production figure) are left out of BOTH totals so current and maximum stay comparable; the
+    count left out is returned so the e-mail can say so."""
+    if d.get("scope") != "PLANT":
+        return None
+    mapping = PlantDvtMapping.query.filter_by(plant_location_name=d.get("plant_name"), is_deleted=False).first()
+    if not mapping or not mapping.cluster_id or not mapping.cluster:
+        return None
+    plants = [p.plant_location_name for p in headcount.get_plants_in_cluster(mapping.cluster_id)]
+    if d.get("plant_name") not in plants:
+        plants.append(d["plant_name"])
+    latest = db.session.query(db.func.max(StaffingSnapshot.computed_at)).scalar()
+    rows = {}
+    if latest:
+        rows = {r.location_key: r for r in StaffingSnapshot.query.filter(
+            StaffingSnapshot.scope == NormScope.PLANT,
+            StaffingSnapshot.norm_role_category_id == d["norm_role_category_id"],
+            StaffingSnapshot.computed_at == latest,
+            StaffingSnapshot.location_key.in_(plants)).all()}
+    current = allowed = left_out = 0
+    for name in plants:
+        if name == d["plant_name"]:      # the hiring plant: the exact figures the hiring check used
+            cur, mx = d["current_headcount"], d["allowed_headcount"]
+        else:
+            r = rows.get(name)
+            cur, mx = (r.current_headcount, r.allowed_headcount) if r else (None, None)
+        if cur is None or mx is None:
+            left_out += 1
+            continue
+        current += cur
+        allowed += mx
+    return {"location": mapping.cluster.canonical_cluster_name, "current": current, "allowed": allowed,
+            "after": current + 1, "over": current + 1 > allowed,
+            "plants": len(plants) - left_out, "left_out": left_out}
 
 
 def check_rdc_staffing_gate(form_data: dict) -> dict:

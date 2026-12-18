@@ -267,6 +267,25 @@ def _actor_for_role(req, role_value):
     return ""
 
 
+def _bh_approved_at(req):
+    """When the Business / Functional Head approved. If the request was rejected and resubmitted, the
+    approval that counts is the latest one made before the Truein push (or the latest overall if not pushed)."""
+    from ..models import ApprovalActionType
+    pushed = req.truein_pushed_at
+    times = [a.acted_at for a in req.actions
+             if a.acted_at and a.actor and a.actor.role.value == "BUSINESS_HEAD"
+             and a.action == ApprovalActionType.APPROVED and (pushed is None or a.acted_at <= pushed)]
+    return max(times) if times else None
+
+
+def _days_bh_to_push(req):
+    """Days (2 decimals) from the Business Head's approval to the successful Truein push; blank if either is missing."""
+    bh, pushed = _bh_approved_at(req), req.truein_pushed_at
+    if not bh or not pushed:
+        return ""
+    return round(max((pushed - bh).total_seconds(), 0) / 86400.0, 2)
+
+
 def _plant_display_name(plant_location_name, cache):
     """Raw plant_location_name -> proper ERP-Tracker display name (see
     PlantDvtMapping.display_name), cached across one export run so a
@@ -292,6 +311,12 @@ def _cell_val(req, key, plant_name_cache=None):
     elif key == "_hrm_approval":return _actor_for_role(req, "HR_MANAGER")
     elif key == "_hhr_approval":return _actor_for_role(req, "HEAD_HR")
     elif key == "_sa_approval": return _actor_for_role(req, "DR_BHOON")
+    elif key == "_bh_time":
+        t = _bh_approved_at(req)
+        return t.strftime("%d/%m/%Y %H:%M") if t else ""
+    elif key == "_truein_time":
+        return req.truein_pushed_at.strftime("%d/%m/%Y %H:%M") if req.truein_pushed_at else ""
+    elif key == "_bh_to_truein_days": return _days_bh_to_push(req)
     elif key == "_created":
         return req.created_at.strftime("%d/%m/%Y") if req.created_at else ""
     elif key == "_updated":
@@ -324,7 +349,10 @@ def _build_excel(records, report_title="Employee Onboarding Report"):
         ("HR Manager Approval",      "_hrm_approval",28),
         ("Head HR Approval",         "_hhr_approval",28),
         ("Special Approver Approval","_sa_approval", 28),
-        ("Submitted On",      "_created",     18),
+        ("Business / Functional Head Approved On", "_bh_time", 22),
+        ("Pushed to Truein On", "_truein_time", 22),
+        ("Days from Business Head Approval to Truein Push", "_bh_to_truein_days", 22),
+        ("Submitted On",     "_created",     18),
         ("Last Updated",      "_updated",     18),
         ("Retry Count",       "_retry",       12),
     ]
@@ -463,7 +491,10 @@ def preview_excel():
         ("HR Manager Approval",      "_hrm_approval"),
         ("Head HR Approval",         "_hhr_approval"),
         ("Special Approver Approval","_sa_approval"),
-        ("Submitted On",      "_created"),
+        ("Business / Functional Head Approved On", "_bh_time"),
+        ("Pushed to Truein On", "_truein_time"),
+        ("Days from Business Head Approval to Truein Push", "_bh_to_truein_days"),
+        ("Submitted On",     "_created"),
         ("Last Updated",      "_updated"),
         ("Retry Count",       "_retry"),
     ]

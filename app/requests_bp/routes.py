@@ -1024,6 +1024,10 @@ def _check_submittable(req, full=True):
         if str(fd.get("aadhar_no", "") or "").strip() and len(_aadhaar) != 12:
             flash("Aadhaar Number must be exactly 12 digits.", "danger")
             return redirect(url_for("requests_bp.new_request", step=1, token=req.public_token))
+        _uan = str(fd.get("uan_number", "") or "").strip()
+        if _uan and len(_uan) != 12:
+            flash("UAN Number must be exactly 12 characters.", "danger")
+            return redirect(url_for("requests_bp.new_request", step=1, token=req.public_token))
         _mobile = str(fd.get("mobile_number", "") or "").strip()
         if _mobile:
             from ..integrations.truein import _clean_mobile

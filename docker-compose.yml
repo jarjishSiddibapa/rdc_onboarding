@@ -43,6 +43,7 @@ services:
       - backups:/app/backups               # automatic database backups (Admin -> Database Backup)
       - instance:/app/instance             # Truein employee-list cache (saves an 8-minute pull after a restart)
       - truein_dryruns:/app/truein_dryruns # Truein dry-run output
+      - tracker_files:/app/tracker_files   # HR tracker Excel files + mail previews (HR Trackers -> Logs)
 
 volumes:
   db_data:
@@ -50,3 +51,4 @@ volumes:
   backups:
   instance:
   truein_dryruns:
+  tracker_files:

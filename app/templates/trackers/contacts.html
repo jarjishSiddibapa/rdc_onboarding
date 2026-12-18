@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from '_macros.html' import render_list_search %}
+{% block title %}Plant contacts — RDC Associates Hiring{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}" class="bc-item">Dashboard</a>
+  <span class="bc-sep">/</span>
+  <a href="{{ url_for('trackers.index') }}" class="bc-item">HR Trackers</a>
+  <span class="bc-sep">/</span>
+  <span class="bc-item bc-current">Plant contacts</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% set tab = 'contacts' %}
+<div style="max-width:1080px;">
+  <h1 class="page-title">Plant contacts</h1>
+  <p class="page-sub">Who the “BH” column shows for each plant in the trackers.</p>
+  <div style="height:14px;"></div>
+  {% include "trackers/_nav.html" %}
+
+  <div class="card" style="padding:16px 22px;margin-bottom:18px;background:var(--c-info-soft);border-color:var(--c-info-border);font-size:12.5px;color:var(--c-info);line-height:1.7;">
+    The Business / Functional Head is taken from the app's own region setup (Business / Functional Head ↔ region ↔ plant, Admin → Users and Cluster Mappings).
+    Where a plant has none there, the sample list the trackers started with is used. To <strong>override</strong> either, type the name
+    (and the plant manager's e-mail) in the boxes on the right and save; clear the boxes to go back to the automatic value.
+  </div>
+
+  <form method="POST" class="card" style="padding:0;overflow:hidden;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+    {{ render_list_search('contact-search', '#contact-rows tr', 'Search plants…') }}
+    <div style="overflow-x:auto;">
+      <table class="tbl" style="width:100%;">
+        <thead><tr><th>Plant</th><th>Business / Functional Head now shown</th><th>From</th><th>Override: Business / Functional Head</th><th>Override: plant manager e-mail</th></tr></thead>
+        <tbody id="contact-rows">
+        {% for r in rows %}
+          <tr>
+            <td style="font-weight:600;white-space:nowrap;">{{ r.plant }}</td>
+            <td>{{ r.bh or '—' }}{% if r.mgr %}<div style="font-size:11.5px;color:var(--c-text-4);">{{ r.mgr }}</div>{% endif %}</td>
+            <td style="font-size:12px;{% if r.source == '-' %}color:var(--c-danger);{% endif %}">{{ 'Not set' if r.source == '-' else r.source }}</td>
+            <td><input class="inp" type="text" name="bh_{{ r.i }}" value="{{ r.o_bh or '' }}" maxlength="200" style="font-size:13px;min-width:170px;" autocomplete="off"/></td>
+            <td><input class="inp" type="text" name="mgr_{{ r.i }}" value="{{ r.o_mgr or '' }}" maxlength="200" style="font-size:13px;min-width:200px;" autocomplete="off"/></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" style="text-align:center;color:var(--c-text-4);padding:32px;">No plants yet — refresh the Truein data first.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div style="padding:16px 22px;border-top:1px solid var(--c-border);"><button type="submit" class="btn btn-primary">Save contacts</button></div>
+  </form>
+</div>
+{% endblock %}

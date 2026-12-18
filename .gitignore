@@ -69,3 +69,9 @@ rdc-migration-*.tar.gz
 
 # Transfer bundles made by docker/pack.sh (personal data + passwords)
 rdc-bundle-*
+
+# HR tracker output (Excel + mail previews built from employee data - never commit)
+tracker_files/
+
+# Real plant contacts (named people and e-mail addresses): local only, see app/services/tracker_contacts.py
+*.local.json

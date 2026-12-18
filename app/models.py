@@ -661,6 +661,160 @@ class BackupRun(db.Model):
     finished_at   = db.Column(db.DateTime, nullable=True)
 
 
+# ── HR trackers: attendance + regularization (2026-10-29) ─────────────────────
+# Truein data is kept in these tables (not re-fetched): the employee master, one row per employee per
+# attendance date, and a ledger of which Truein days were pulled. See app/services/trackers.py.
+
+class TrackerEmployee(db.Model):
+    """Latest copy of the Truein employee master for the tracked site (active and inactive)."""
+    __tablename__ = "tracker_employees"
+    __table_args__ = (db.Index("idx_trk_emp_site_status", "site_name", "status"),)
+
+    emp_id        = db.Column(db.String(50), primary_key=True)
+    site_name     = db.Column(db.String(100), nullable=False)
+    name          = db.Column(db.String(200), nullable=True)
+    mobile        = db.Column(db.String(30), nullable=True)
+    email         = db.Column(db.String(200), nullable=True)
+    manager       = db.Column(db.String(200), nullable=True)
+    manager_emp_id = db.Column(db.String(50), nullable=True)
+    manager_email = db.Column(db.String(200), nullable=True)
+    category      = db.Column(db.String(200), nullable=True)
+    staff_type    = db.Column(db.String(100), nullable=True)
+    designation   = db.Column(db.String(300), nullable=True)
+    site_point    = db.Column(db.String(200), nullable=True)
+    joining_date  = db.Column(db.Date, nullable=True)
+    added_on      = db.Column(db.String(40), nullable=True)      # Truein's created_date, as text
+    status        = db.Column(db.String(20), nullable=False, default="active")   # active | inactive
+    synced_at     = db.Column(db.DateTime, nullable=False, default=now_ist)
+
+
+class TrackerAttendanceDay(db.Model):
+    """The latest Truein record for one employee on one attendance date (a later fetch overwrites an earlier one)."""
+    __tablename__ = "tracker_attendance_days"
+    __table_args__ = (
+        db.UniqueConstraint("site_name", "emp_id", "att_date", name="uq_trk_att_emp_date"),
+        db.Index("idx_trk_att_date", "site_name", "att_date"),
+    )
+
+    id            = db.Column(db.Integer, primary_key=True)
+    site_name     = db.Column(db.String(100), nullable=False)
+    emp_id        = db.Column(db.String(50), nullable=False)
+    att_date      = db.Column(db.Date, nullable=False)
+    status        = db.Column(db.String(20), nullable=True)      # Truein attendanceStatus: PR / AB / AL / ...
+    sub_status    = db.Column(db.String(100), nullable=True)     # e.g. "REG,POH", "LV(COMP OFF)"
+    first_in      = db.Column(db.DateTime, nullable=True)
+    last_out      = db.Column(db.DateTime, nullable=True)
+    worked_minutes = db.Column(db.Integer, nullable=True)
+    approval_status = db.Column(db.String(40), nullable=True)
+    updated_by    = db.Column(db.String(200), nullable=True)
+    approved_by   = db.Column(db.String(200), nullable=True)
+    user_comment  = db.Column(db.Text, nullable=True)
+    admin_comment = db.Column(db.Text, nullable=True)
+    source_day    = db.Column(db.Date, nullable=False)           # the Truein call (day) that last wrote this row
+    fetched_at    = db.Column(db.DateTime, nullable=False, default=now_ist)
+
+
+class TrackerFetchDay(db.Model):
+    """Which Truein days have been pulled. A day pulled after it ended is final and is never pulled again."""
+    __tablename__ = "tracker_fetch_days"
+
+    site_name  = db.Column(db.String(100), primary_key=True)
+    log_date   = db.Column(db.Date, primary_key=True)
+    fetched_at = db.Column(db.DateTime, nullable=False, default=now_ist)
+    row_count  = db.Column(db.Integer, nullable=False, default=0)
+    is_final   = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class TrackerSettings(db.Model):
+    """Single row: the daily Truein data refresh and the mail sender name."""
+    __tablename__ = "tracker_settings"
+
+    id                 = db.Column(db.Integer, primary_key=True)
+    site_name          = db.Column(db.String(100), nullable=False, default="RDC Concrete")
+    sync_enabled       = db.Column(db.Boolean, nullable=False, default=True)
+    sync_hour          = db.Column(db.Integer, nullable=False, default=3)     # IST wall clock
+    sync_minute        = db.Column(db.Integer, nullable=False, default=0)
+    employee_refresh_hours = db.Column(db.Integer, nullable=False, default=24)
+    from_name          = db.Column(db.String(100), nullable=False, default="RDC HR Team")
+    signature          = db.Column(db.String(300), nullable=False, default="RDC HR Suite")
+    file_keep_days     = db.Column(db.Integer, nullable=False, default=90)    # 0 = keep every file
+    updated_by         = db.Column(db.Integer, nullable=True)
+    updated_at         = db.Column(db.DateTime, default=now_ist, onupdate=now_ist)
+
+
+class TrackerSchedule(db.Model):
+    """One automatic mailing: which tracker, when, and who gets it (To / CC, comma separated)."""
+    __tablename__ = "tracker_schedules"
+
+    id            = db.Column(db.Integer, primary_key=True)
+    name          = db.Column(db.String(120), nullable=False)
+    tracker       = db.Column(db.String(20), nullable=False)      # ATTENDANCE | REGULARIZATION
+    enabled       = db.Column(db.Boolean, nullable=False, default=False)
+    frequency     = db.Column(db.String(10), nullable=False, default="WEEKLY")   # DAILY | WEEKLY | BIWEEKLY | MONTHLY
+    weekdays      = db.Column(db.String(20), nullable=True)       # "0,2,4" = Mon, Wed, Fri (Mon = 0)
+    month_days    = db.Column(db.String(60), nullable=True)       # MONTHLY: "1,15,0" (0 = last day of month)
+    anchor_date   = db.Column(db.Date, nullable=True)             # BIWEEKLY: a date in the first week that sends
+    hour          = db.Column(db.Integer, nullable=False, default=9)       # IST wall clock
+    minute        = db.Column(db.Integer, nullable=False, default=0)
+    to_list       = db.Column(db.Text, nullable=True)             # comma separated
+    cc_list       = db.Column(db.Text, nullable=True)             # comma separated
+    min_regularizations = db.Column(db.Integer, nullable=False, default=5)    # REGULARIZATION: show people with this many+
+    mail_max_rows = db.Column(db.Integer, nullable=False, default=0)          # rows shown in the mail body; 0 = all
+    active_from   = db.Column(db.Date, nullable=True)             # optional: don't send before this date
+    active_until  = db.Column(db.Date, nullable=True)             # optional: don't send after this date
+    created_by    = db.Column(db.Integer, nullable=True)
+    updated_by    = db.Column(db.Integer, nullable=True)
+    created_at    = db.Column(db.DateTime, default=now_ist)
+    updated_at    = db.Column(db.DateTime, default=now_ist, onupdate=now_ist)
+
+
+class TrackerRun(db.Model):
+    """One tracker build/send (scheduled, manual or test) and what happened - the tracker log."""
+    __tablename__ = "tracker_runs"
+    __table_args__ = (db.Index("idx_trk_run_started", "started_at"),)
+
+    id            = db.Column(db.Integer, primary_key=True)
+    schedule_id   = db.Column(db.Integer, nullable=True)
+    schedule_name = db.Column(db.String(120), nullable=True)
+    tracker       = db.Column(db.String(20), nullable=False)      # ATTENDANCE | REGULARIZATION | DATA_SYNC
+    triggered_by  = db.Column(db.String(20), nullable=False, default="manual")   # schedule | manual | test
+    triggered_by_user = db.Column(db.Integer, nullable=True)
+    status        = db.Column(db.String(20), nullable=False, default="running")  # running | success | failed
+    progress      = db.Column(db.String(300), nullable=True)
+    message       = db.Column(db.Text, nullable=True)
+    mail_status   = db.Column(db.String(20), nullable=True)       # sent | not_sent | failed
+    subject       = db.Column(db.String(300), nullable=True)
+    to_list       = db.Column(db.Text, nullable=True)
+    cc_list       = db.Column(db.Text, nullable=True)
+    as_of         = db.Column(db.Date, nullable=True)
+    period_from   = db.Column(db.Date, nullable=True)
+    period_to     = db.Column(db.Date, nullable=True)
+    employees_count = db.Column(db.Integer, nullable=True)
+    rows_in_mail  = db.Column(db.Integer, nullable=True)
+    total_rows    = db.Column(db.Integer, nullable=True)          # people with a regularization / plants in the tracker
+    days_fetched  = db.Column(db.Integer, nullable=True)          # Truein calls made for new days
+    attachment_name = db.Column(db.String(255), nullable=True)
+    file_path     = db.Column(db.String(600), nullable=True)
+    preview_path  = db.Column(db.String(600), nullable=True)
+    file_size     = db.Column(db.BigInteger, nullable=True)
+    is_deleted    = db.Column(db.Boolean, nullable=False, default=False)     # files removed (retention)
+    started_at    = db.Column(db.DateTime, nullable=False, default=now_ist)
+    finished_at   = db.Column(db.DateTime, nullable=True)
+
+
+class TrackerPlantContact(db.Model):
+    """Admin override for a plant's Business Head / manager e-mail (used when the app's region mapping has none)."""
+    __tablename__ = "tracker_plant_contacts"
+
+    id            = db.Column(db.Integer, primary_key=True)
+    plant_key     = db.Column(db.String(200), nullable=False, unique=True)   # normalised plant name
+    plant_name    = db.Column(db.String(200), nullable=False)
+    bh_name       = db.Column(db.String(200), nullable=True)
+    manager_email = db.Column(db.String(200), nullable=True)
+    updated_by    = db.Column(db.Integer, nullable=True)
+    updated_at    = db.Column(db.DateTime, default=now_ist, onupdate=now_ist)
+
+
 # ── Audit Log ──────────────────────────────────────────────────────────────────
 
 class AuditLog(db.Model):

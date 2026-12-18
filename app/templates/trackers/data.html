@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from '_macros.html' import render_pagination %}
+{% block title %}Stored attendance — RDC Associates Hiring{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}" class="bc-item">Dashboard</a>
+  <span class="bc-sep">/</span>
+  <a href="{{ url_for('trackers.index') }}" class="bc-item">HR Trackers</a>
+  <span class="bc-sep">/</span>
+  <span class="bc-item bc-current">Stored data</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% set tab = 'data' %}
+{% set month_names = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] %}
+<div style="max-width:1380px;">
+  <h1 class="page-title">Stored attendance</h1>
+  <p class="page-sub">Everything pulled from Truein is kept here, so you can look at any stored month any time without calling Truein again.</p>
+  <div style="height:14px;"></div>
+  {% include "trackers/_nav.html" %}
+
+  {% if not sel %}
+  <div class="card" style="padding:48px 24px;text-align:center;color:var(--c-text-3);">
+    Nothing is stored yet. Go to <a href="{{ url_for('trackers.index') }}">Overview</a> and press “Refresh data now” (the first pull of a month takes a while — Truein allows one call a minute).
+  </div>
+  {% else %}
+  <form method="GET" class="card" style="padding:16px 18px;margin-bottom:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;align-items:end;">
+    <input type="hidden" name="view" value="{{ view }}"/>
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">Month</label>
+      <select class="inp" name="month" style="font-size:13px;">
+        {% for y, m in months %}<option value="{{ y }}-{{ '%02d'|format(m) }}" {% if sel == (y, m) %}selected{% endif %}>{{ month_names[m] }} {{ y }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">Plant (site point)</label>
+      <select class="inp" name="plant" style="font-size:13px;">
+        <option value="">All plants</option>
+        {% for p in plants %}<option value="{{ p }}" {% if plant == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:12px;font-weight:600;color:var(--c-text-2);margin-bottom:6px;">Name or employee code</label>
+      <input class="inp" type="text" name="q" value="{{ q }}" placeholder="Search…" style="font-size:13px;" autocomplete="off"/>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button type="submit" class="btn btn-primary btn-sm">Show</button>
+      <a href="{{ url_for('trackers.data', view=view) }}" class="btn btn-ghost btn-sm">Clear</a>
+    </div>
+  </form>
+
+  <div style="display:flex;gap:6px;margin-bottom:14px;align-items:center;flex-wrap:wrap;">
+    <a class="btn btn-sm {% if view == 'attendance' %}btn-primary{% else %}btn-ghost{% endif %}"
+       href="{{ url_for('trackers.data', view='attendance', month=sel[0] ~ '-' ~ '%02d'|format(sel[1]), plant=plant, q=q) }}">Day by day</a>
+    <a class="btn btn-sm {% if view == 'regularization' %}btn-primary{% else %}btn-ghost{% endif %}"
+       href="{{ url_for('trackers.data', view='regularization', month=sel[0] ~ '-' ~ '%02d'|format(sel[1]), plant=plant, q=q) }}">Regularisations</a>
+    <span style="font-size:12px;color:var(--c-text-4);margin-left:8px;">{{ stats.stored_days }} day(s) stored, {{ stats['from'].strftime('%d/%m/%Y') }} – {{ stats.to.strftime('%d/%m/%Y') }}</span>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden;">
+    <div style="overflow-x:auto;">
+    {% if view == 'attendance' %}
+      <table class="tbl" style="width:100%;font-size:12px;">
+        <thead><tr>
+          <th>Code</th><th>Name</th><th>Plant</th><th>Manager</th>
+          {% for d in days %}<th style="text-align:center;padding:6px 4px;">{{ d.day }}<div style="font-weight:400;font-size:10px;color:var(--c-text-4);">{{ d.strftime('%a') }}</div></th>{% endfor %}
+        </tr></thead>
+        <tbody>
+        {% for r in rows %}
+          <tr>
+            <td style="white-space:nowrap;">{{ r.e.emp_id }}</td>
+            <td style="white-space:nowrap;font-weight:600;">{{ r.e.name }}</td>
+            <td style="white-space:nowrap;">{{ r.e.site_point }}</td>
+            <td style="white-space:nowrap;">{{ r.e.manager }}</td>
+            {% for c in r.codes %}
+              {% set bucket = codes.get(c) %}
+              <td style="text-align:center;padding:6px 3px;font-size:11px;font-weight:600;
+                 {% if c == '' %}color:var(--c-text-5);{% elif bucket == 'AB' or (c and not bucket) %}background:#ffd9d9;color:#a40000;{% elif bucket == 'LWP' %}background:#fff3bf;color:#7a5b00;{% elif c in ('WO', 'PH', 'POH', 'POW') %}color:var(--c-text-4);{% else %}color:#1b7a3e;{% endif %}">{{ c or '·' }}</td>
+            {% endfor %}
+          </tr>
+        {% else %}
+          <tr><td colspan="{{ 4 + days|length }}" style="text-align:center;color:var(--c-text-4);padding:32px;">No employees match.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <table class="tbl" style="width:100%;font-size:12.5px;">
+        <thead><tr><th>Date</th><th>Code</th><th>Name</th><th>Designation</th><th>Plant</th><th>In</th><th>Out</th><th>Comment</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+          <tr>
+            <td style="white-space:nowrap;">{{ r.a.att_date.strftime('%d/%m/%Y') }}</td>
+            <td>{{ r.e.emp_id }}</td>
+            <td style="white-space:nowrap;font-weight:600;">{{ r.e.name }}</td>
+            <td>{{ r.e.designation }}</td>
+            <td>{{ r.e.site_point }}</td>
+            <td style="white-space:nowrap;">{{ r.a.first_in.strftime('%H:%M') if r.a.first_in else '—' }}</td>
+            <td style="white-space:nowrap;">{{ r.a.last_out.strftime('%H:%M') if r.a.last_out else '—' }}</td>
+            <td style="max-width:360px;word-break:break-word;">{{ r.a.user_comment or r.a.admin_comment or '' }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8" style="text-align:center;color:var(--c-text-4);padding:32px;">No regularisations match.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+    </div>
+    {{ render_pagination(pagination, pg_base) }}
+  </div>
+  <p style="font-size:11.5px;color:var(--c-text-4);margin-top:10px;">
+    PR present · AB absent · FO missed punch-out · WO weekly off · POW/POH present on week-off/holiday · AL/CL leave · LWP leave without pay · PH public holiday · NA no data · a blank dot means no record yet.
+  </p>
+  {% endif %}
+</div>
+{% endblock %}

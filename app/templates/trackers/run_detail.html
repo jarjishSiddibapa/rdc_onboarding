@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Tracker run #{{ run.id }} — RDC Associates Hiring{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}" class="bc-item">Dashboard</a>
+  <span class="bc-sep">/</span>
+  <a href="{{ url_for('trackers.index') }}" class="bc-item">HR Trackers</a>
+  <span class="bc-sep">/</span>
+  <a href="{{ url_for('trackers.logs') }}" class="bc-item">Logs</a>
+  <span class="bc-sep">/</span>
+  <span class="bc-item bc-current">Run #{{ run.id }}</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div style="max-width:980px;">
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px;">
+    <div>
+      <h1 class="page-title">{{ labels[run.tracker] }}{% if run.schedule_name %} — {{ run.schedule_name }}{% endif %}</h1>
+      <p class="page-sub">{{ run.started_at|ist }} · {{ {'schedule': 'Automatic', 'manual': 'Started by hand', 'test': 'Test'}[run.triggered_by] }}</p>
+    </div>
+    <div>
+      {% if run.status == 'success' %}<span class="badge" style="background:var(--c-success-soft);color:var(--c-success);border:1px solid var(--c-success-border);">{{ 'Sent' if run.mail_status == 'sent' else 'Done' }}</span>
+      {% elif run.status == 'running' %}<span class="badge" style="background:var(--c-warn-soft);color:var(--c-warn);border:1px solid var(--c-warn-border);">Running…</span>
+      {% else %}<span class="badge" style="background:var(--c-danger-soft);color:var(--c-danger);border:1px solid var(--c-danger-border);">Failed</span>{% endif %}
+    </div>
+  </div>
+
+  {% if run.status == 'running' and run.progress %}
+  <div class="card" style="padding:14px 20px;margin-bottom:18px;font-size:13px;color:var(--c-warn);">{{ run.progress }}</div>
+  {% endif %}
+  {% if run.message %}
+  <div class="card" style="padding:16px 20px;margin-bottom:18px;white-space:pre-line;font-size:13px;line-height:1.7;
+       {% if run.status == 'failed' %}border-color:var(--c-danger-border);background:var(--c-danger-soft);color:var(--c-danger);{% endif %}">{{ run.message }}</div>
+  {% endif %}
+
+  <div class="card" style="padding:22px 26px;margin-bottom:18px;">
+    <table style="width:100%;font-size:13px;border-collapse:collapse;">
+      {% macro row(label, value) %}
+      <tr><td style="padding:7px 0;width:200px;color:var(--c-text-4);vertical-align:top;">{{ label }}</td><td style="padding:7px 0;color:var(--c-text-1);word-break:break-word;">{{ value if value not in (none, '') else '—' }}</td></tr>
+      {% endmacro %}
+      {{ row('Started', run.started_at|ist) }}
+      {{ row('Finished', run.finished_at|ist if run.finished_at else None) }}
+      {{ row('Report date', run.as_of.strftime('%d/%m/%Y') if run.as_of else None) }}
+      {{ row('Period covered', (run.period_from.strftime('%d/%m/%Y') ~ ' to ' ~ run.period_to.strftime('%d/%m/%Y')) if run.period_from else None) }}
+      {% if run.tracker != 'DATA_SYNC' %}
+      {{ row('Subject', run.subject) }}
+      {{ row('To', run.to_list) }}
+      {{ row('CC', run.cc_list) }}
+      {{ row('Attachment', run.attachment_name) }}
+      {{ row('Active employees', run.employees_count) }}
+      {{ row('Rows in the mail', run.rows_in_mail) }}
+      {{ row('Rows in the tracker', run.total_rows) }}
+      {% endif %}
+      {{ row('New Truein days pulled', run.days_fetched) }}
+    </table>
+  </div>
+
+  {% if has_file %}
+  <div style="margin-bottom:18px;">
+    <a class="btn btn-primary" href="{{ url_for('trackers.run_file', run_id=run.id) }}" download>Download the Excel</a>
+  </div>
+  {% elif run.attachment_name and run.is_deleted %}
+  <p style="font-size:12.5px;color:var(--c-text-4);margin-bottom:18px;">The file was removed by the automatic clean-up (Settings → keep files).</p>
+  {% endif %}
+
+  {% if has_preview %}
+  <div class="card" style="padding:0;overflow:hidden;">
+    <div style="padding:14px 20px;border-bottom:1px solid var(--c-border);font-size:13px;font-weight:700;color:var(--c-text-1);">Mail body as it was built</div>
+    <iframe src="{{ url_for('trackers.run_preview', run_id=run.id) }}" sandbox style="width:100%;height:560px;border:0;background:#fff;"></iframe>
+  </div>
+  {% endif %}
+</div>
+
+{% if run.status == 'running' %}
+<script>
+  setTimeout(function () { window.location.reload(); }, 8000);
+</script>
+{% endif %}
+{% endblock %}

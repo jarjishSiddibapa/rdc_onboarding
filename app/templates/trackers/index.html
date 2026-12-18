@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}HR Trackers — RDC Associates Hiring{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}" class="bc-item">Dashboard</a>
+  <span class="bc-sep">/</span>
+  <span class="bc-item bc-current">HR Trackers</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% set tab = 'overview' %}
+<div style="max-width:1080px;">
+
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap;">
+    <div>
+      <h1 class="page-title">HR Trackers</h1>
+      <p class="page-sub">The Teamlease Attendance and Regularization trackers: send them now, or set them to go out automatically.</p>
+    </div>
+    {% if running %}
+    <span class="badge" id="run-badge" style="background:var(--c-warn-soft);color:var(--c-warn);border:1px solid var(--c-warn-border);">A run is in progress…</span>
+    {% endif %}
+  </div>
+  {% include "trackers/_nav.html" %}
+
+  <!-- Stored data at a glance -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin-bottom:22px;">
+    <div class="card" style="padding:16px 18px;">
+      <div style="font-size:11.5px;color:var(--c-text-4);margin-bottom:4px;">Active employees stored</div>
+      <div style="font-size:18px;font-weight:700;color:var(--c-text-1);">{{ '{:,}'.format(data.employees) }}</div>
+      <div style="font-size:11.5px;color:var(--c-text-4);">{% if data.emp_synced %}updated {{ data.emp_synced|ist }}{% else %}not pulled yet{% endif %}</div>
+    </div>
+    <div class="card" style="padding:16px 18px;">
+      <div style="font-size:11.5px;color:var(--c-text-4);margin-bottom:4px;">Attendance stored</div>
+      <div style="font-size:18px;font-weight:700;color:var(--c-text-1);">{{ data.days }} day{{ '' if data.days == 1 else 's' }}</div>
+      <div style="font-size:11.5px;color:var(--c-text-4);">{% if data.first %}{{ data.first.strftime('%d/%m/%Y') }} – {{ data.last.strftime('%d/%m/%Y') }} · {{ '{:,}'.format(data.att_rows) }} records{% else %}nothing yet{% endif %}</div>
+    </div>
+    <div class="card" style="padding:16px 18px;">
+      <div style="font-size:11.5px;color:var(--c-text-4);margin-bottom:4px;">Next automatic data refresh</div>
+      <div style="font-size:15px;font-weight:700;color:var(--c-text-1);">{% if next_sync %}{{ next_sync.strftime('%d/%m/%Y, %H:%M') }} IST{% else %}Off{% endif %}</div>
+      <div style="font-size:11.5px;color:var(--c-text-4);">only days not stored yet are pulled</div>
+    </div>
+    <div class="card" style="padding:16px 18px;display:flex;flex-direction:column;justify-content:center;gap:8px;">
+      <form method="POST" action="{{ url_for('trackers.refresh_data') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <button type="submit" class="btn btn-secondary" style="width:100%;" {% if running %}disabled{% endif %}>Refresh data now</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Send now -->
+  <div class="card" style="padding:22px 26px;margin-bottom:24px;">
+    <h2 style="font-size:14px;font-weight:700;color:var(--c-text-1);margin:0 0 4px;">Send now</h2>
+    <p style="font-size:12.5px;color:var(--c-text-3);margin:0 0 16px;line-height:1.6;">
+      Builds the tracker from the stored Truein data (pulling only what is new) and e-mails it. Use <strong>Send test to me</strong> to
+      check it first — that goes only to <strong>{{ my_email }}</strong>.
+    </p>
+    <form method="POST" action="{{ url_for('trackers.send_now') }}" id="send-form" style="display:flex;flex-direction:column;gap:14px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;">
+        <div>
+          <label for="sn-tracker" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Tracker</label>
+          <select class="inp" id="sn-tracker" name="tracker">
+            <option value="ATTENDANCE">Attendance tracker</option>
+            <option value="REGULARIZATION">Regularization tracker</option>
+          </select>
+        </div>
+        <div>
+          <label for="sn-to" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">To (comma separated)</label>
+          <input class="inp" type="text" id="sn-to" name="to" placeholder="name@company.com, other@company.com" autocomplete="off"/>
+        </div>
+        <div>
+          <label for="sn-cc" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">CC (comma separated)</label>
+          <input class="inp" type="text" id="sn-cc" name="cc" placeholder="optional" autocomplete="off"/>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="submit" name="action" value="send" class="btn btn-primary" {% if running %}disabled{% endif %}>Send now</button>
+        <button type="submit" name="action" value="test" class="btn btn-secondary" {% if running %}disabled{% endif %}>Send test to me</button>
+        <button type="submit" name="action" value="build" class="btn btn-ghost" {% if running %}disabled{% endif %}>Build only (don't e-mail)</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Schedules -->
+  <div class="card" style="padding:0;overflow:hidden;margin-bottom:24px;">
+    <div style="padding:18px 22px;border-bottom:1px solid var(--c-border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div>
+        <h2 style="font-size:14px;font-weight:700;color:var(--c-text-1);margin:0;">Automatic schedules</h2>
+        <div style="font-size:12px;color:var(--c-text-4);margin-top:2px;">Each schedule has its own tracker, days, time and To / CC list. Changes apply immediately.</div>
+      </div>
+      <a href="{{ url_for('trackers.new_schedule') }}" class="btn btn-primary btn-sm">+ New schedule</a>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="tbl" style="width:100%;">
+        <thead><tr><th>Schedule</th><th>When (India time)</th><th>Sent to</th><th>Next</th><th>Last run</th><th style="text-align:right;">Actions</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+          {% set s = r.s %}
+          <tr>
+            <td>
+              <div style="font-weight:600;color:var(--c-text-1);">{{ s.name }}</div>
+              <div style="font-size:11.5px;color:var(--c-text-4);">{{ labels[s.tracker] }}
+                {% if s.enabled %}<span style="color:var(--c-success);font-weight:600;">· ON</span>{% else %}<span style="color:var(--c-warn);font-weight:600;">· OFF</span>{% endif %}</div>
+            </td>
+            <td style="font-size:12.5px;">{{ r.when }}
+              {% if s.active_from or s.active_until %}<div style="font-size:11.5px;color:var(--c-text-4);">
+                {% if s.active_from %}from {{ s.active_from.strftime('%d/%m/%Y') }}{% endif %}{% if s.active_until %} until {{ s.active_until.strftime('%d/%m/%Y') }}{% endif %}</div>{% endif %}
+            </td>
+            <td style="font-size:12px;max-width:260px;word-break:break-word;">
+              <div><span style="color:var(--c-text-4);">To:</span> {{ r.to|join(', ') or '—' }}</div>
+              {% if r.cc %}<div><span style="color:var(--c-text-4);">CC:</span> {{ r.cc|join(', ') }}</div>{% endif %}
+            </td>
+            <td style="font-size:12.5px;white-space:nowrap;">{% if r.next %}{{ r.next.strftime('%d/%m/%Y, %H:%M') }}{% else %}—{% endif %}</td>
+            <td style="font-size:12px;">
+              {% if r.last %}<a href="{{ url_for('trackers.run_detail', run_id=r.last.id) }}">{{ r.last.started_at|ist }}</a>
+                <div>{% if r.last.status == 'success' %}<span style="color:var(--c-success);font-weight:600;">Done</span>
+                  {% elif r.last.status == 'running' %}<span style="color:var(--c-warn);font-weight:600;">Running…</span>
+                  {% else %}<span style="color:var(--c-danger);font-weight:600;">Failed</span>{% endif %}</div>
+              {% else %}<span style="color:var(--c-text-4);">Never</span>{% endif %}
+            </td>
+            <td style="text-align:right;white-space:nowrap;">
+              <form method="POST" action="{{ url_for('trackers.toggle_schedule', sid=s.id) }}" style="display:inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button type="submit" class="btn btn-sm btn-secondary">{{ 'Turn off' if s.enabled else 'Turn on' }}</button>
+              </form>
+              <form method="POST" action="{{ url_for('trackers.run_schedule', sid=s.id) }}" style="display:inline;" class="js-confirm-form"
+                    data-confirm-title="Send '{{ s.name }}' now?" data-confirm-body="This e-mails the tracker right away to {{ r.to|join(', ') }}{% if r.cc %} (cc {{ r.cc|join(', ') }}){% endif %}."
+                    data-confirm-label="Send now">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button type="submit" class="btn btn-sm btn-secondary" {% if running or not r.to %}disabled{% endif %}>Send now</button>
+              </form>
+              <a class="btn btn-sm btn-ghost" href="{{ url_for('trackers.edit_schedule', sid=s.id) }}">Edit</a>
+              <form method="POST" action="{{ url_for('trackers.delete_schedule', sid=s.id) }}" style="display:inline;" class="js-confirm-form"
+                    data-confirm-title="Delete this schedule?" data-confirm-body="'{{ s.name }}' will stop sending. Its past runs stay in the log."
+                    data-confirm-label="Delete">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button type="submit" class="btn btn-sm btn-ghost" style="color:var(--c-danger);">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" style="text-align:center;color:var(--c-text-4);padding:28px;">No schedules yet. Press “New schedule” to set one up — it starts switched off.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Recent runs -->
+  <div class="card" style="padding:0;overflow:hidden;">
+    <div style="padding:16px 22px;border-bottom:1px solid var(--c-border);display:flex;justify-content:space-between;align-items:center;">
+      <h2 style="font-size:14px;font-weight:700;color:var(--c-text-1);margin:0;">Recent runs</h2>
+      <a href="{{ url_for('trackers.logs') }}" style="font-size:12.5px;">All logs →</a>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="tbl" style="width:100%;">
+        <thead><tr><th>When</th><th>What</th><th>How</th><th>Result</th></tr></thead>
+        <tbody>
+        {% for r in runs %}
+          <tr>
+            <td><a href="{{ url_for('trackers.run_detail', run_id=r.id) }}">{{ r.started_at|ist }}</a></td>
+            <td>{{ labels[r.tracker] }}{% if r.schedule_name %}<div style="font-size:11.5px;color:var(--c-text-4);">{{ r.schedule_name }}</div>{% endif %}</td>
+            <td>{{ {'schedule': 'Automatic', 'manual': 'Manual', 'test': 'Test'}[r.triggered_by] }}</td>
+            <td>{% if r.status == 'success' %}<span style="color:var(--c-success);font-weight:600;">{{ 'Sent' if r.mail_status == 'sent' else 'Done' }}</span>
+                {% elif r.status == 'running' %}<span style="color:var(--c-warn);font-weight:600;">Running…</span>{% if r.progress %}<div style="font-size:11.5px;color:var(--c-text-4);">{{ r.progress }}</div>{% endif %}
+                {% else %}<span style="color:var(--c-danger);font-weight:600;">Failed</span>{% endif %}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" style="text-align:center;color:var(--c-text-4);padding:24px;">Nothing has run yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var defaults = {{ defaults|tojson }};
+    var tr = document.getElementById('sn-tracker'), to = document.getElementById('sn-to'), cc = document.getElementById('sn-cc');
+    function fill() { var d = defaults[tr.value] || {to: '', cc: ''}; to.value = d.to; cc.value = d.cc; }
+    tr.addEventListener('change', fill); fill();
+  {% if running %}
+    var t = setInterval(function () {
+      fetch("{{ url_for('trackers.status') }}", {busy: false}).then(function (r) { return r.json(); })
+        .then(function (d) { if (!d.running) { clearInterval(t); window.location.reload(); } }).catch(function () {});
+    }, 5000);
+  {% endif %}
+  })();
+</script>
+{% endblock %}

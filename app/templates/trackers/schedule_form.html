@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}{{ 'New schedule' if is_new else 'Edit schedule' }} — HR Trackers{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}" class="bc-item">Dashboard</a>
+  <span class="bc-sep">/</span>
+  <a href="{{ url_for('trackers.index') }}" class="bc-item">HR Trackers</a>
+  <span class="bc-sep">/</span>
+  <span class="bc-item bc-current">{{ 'New schedule' if is_new else 'Edit schedule' }}</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+{# On a failed save the posted values come back in `form`; otherwise the saved schedule is shown. #}
+{% set v = form %}
+{% set f_name = v.get('name') if v else s.name %}
+{% set f_tracker = v.get('tracker') if v else s.tracker %}
+{% set f_freq = v.get('frequency') if v else s.frequency %}
+{% set f_days = v.getlist('weekdays')|map('int')|list if v else ((s.weekdays or '').split(',')|select|map('int')|list) %}
+{% set f_mdays = v.get('month_days') if v else month_days_text %}
+{% set f_time = v.get('time') if v else '%02d:%02d'|format(s.hour or 0, s.minute or 0) %}
+{% set f_to = v.get('to_list') if v else (s.to_list or '') %}
+{% set f_cc = v.get('cc_list') if v else (s.cc_list or '') %}
+{% set f_enabled = (v.get('enabled') == '1') if v else s.enabled %}
+{% set f_minregs = v.get('min_regularizations') if v else s.min_regularizations %}
+{% set f_maxrows = v.get('mail_max_rows') if v else s.mail_max_rows %}
+
+<div style="max-width:820px;">
+  <h1 class="page-title">{{ 'New schedule' if is_new else 'Edit schedule' }}</h1>
+  <p class="page-sub">Choose what is sent, how often, at what time, and to whom. Times are India time.</p>
+
+  <form method="POST" class="card" style="padding:26px 28px;display:flex;flex-direction:column;gap:22px;margin-top:18px;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px;">
+      <div>
+        <label for="sf-name" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Name</label>
+        <input class="inp" type="text" id="sf-name" name="name" value="{{ f_name }}" maxlength="120" placeholder="e.g. Weekly attendance to Business / Functional Heads" required/>
+      </div>
+      <div>
+        <label for="sf-tracker" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Tracker</label>
+        <select class="inp" id="sf-tracker" name="tracker">
+          <option value="ATTENDANCE" {% if f_tracker == 'ATTENDANCE' %}selected{% endif %}>Attendance tracker</option>
+          <option value="REGULARIZATION" {% if f_tracker == 'REGULARIZATION' %}selected{% endif %}>Regularization tracker</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="border-top:1px solid var(--c-border);padding-top:18px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px;">
+        <div>
+          <label for="sf-freq" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">How often</label>
+          <select class="inp" id="sf-freq" name="frequency">
+            {% for key, label in frequencies %}<option value="{{ key }}" {% if f_freq == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="sf-time" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Time of day (India time)</label>
+          <input class="inp" type="time" id="sf-time" name="time" value="{{ f_time }}" required/>
+          <p style="font-size:11.5px;color:var(--c-text-4);margin-top:4px;">If the server was off at that time, it is sent as soon as it is back on (same day only).</p>
+        </div>
+      </div>
+
+      <div id="sf-days" style="margin-top:16px;">
+        <div style="font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:8px;" id="sf-days-label">On these days</div>
+        <div style="display:flex;gap:10px 18px;flex-wrap:wrap;">
+          {% for n in range(7) %}
+          <label style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" name="weekdays" value="{{ n }}" {% if n in f_days %}checked{% endif %} style="width:16px;height:16px;"/> {{ weekday_names[n] }}
+          </label>
+          {% endfor %}
+        </div>
+        <p style="font-size:11.5px;color:var(--c-text-4);margin-top:6px;" id="sf-days-hint"></p>
+      </div>
+
+      <div id="sf-biweekly" style="margin-top:16px;max-width:300px;">
+        <label style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">First send is in the week of</label>
+        <input type="text" class="inp ddmm-date" data-name="anchor_date" value="{{ dates.anchor_date }}" placeholder="DD/MM/YYYY"/>
+        <p style="font-size:11.5px;color:var(--c-text-4);margin-top:4px;">Every second week after that. Blank = this week.</p>
+      </div>
+
+      <div id="sf-monthly" style="margin-top:16px;max-width:360px;">
+        <label for="sf-mdays" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Dates of the month</label>
+        <input class="inp" type="text" id="sf-mdays" name="month_days" value="{{ f_mdays }}" placeholder="e.g. 1, 15, last" autocomplete="off"/>
+        <p style="font-size:11.5px;color:var(--c-text-4);margin-top:4px;">Numbers 1–31 or “last”, comma separated. A date a short month doesn't have (e.g. 31) is sent on its last day.</p>
+      </div>
+    </div>
+
+    <div style="border-top:1px solid var(--c-border);padding-top:18px;display:flex;flex-direction:column;gap:14px;">
+      <div>
+        <label for="sf-to" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">To (comma separated)</label>
+        <input class="inp" type="text" id="sf-to" name="to_list" value="{{ f_to }}" placeholder="name@company.com, other@company.com" autocomplete="off"/>
+      </div>
+      <div>
+        <label for="sf-cc" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">CC (comma separated)</label>
+        <input class="inp" type="text" id="sf-cc" name="cc_list" value="{{ f_cc }}" placeholder="optional" autocomplete="off"/>
+      </div>
+    </div>
+
+    <div id="sf-reg" style="border-top:1px solid var(--c-border);padding-top:18px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:18px;">
+        <div>
+          <label for="sf-minregs" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Show people with at least (regularisations)</label>
+          <input class="inp" type="number" id="sf-minregs" name="min_regularizations" min="1" max="31" value="{{ f_minregs }}"/>
+        </div>
+        <div>
+          <label for="sf-maxrows" style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Most rows shown in the mail (0 = everybody)</label>
+          <input class="inp" type="number" id="sf-maxrows" name="mail_max_rows" min="0" max="5000" value="{{ f_maxrows }}"/>
+          <p style="font-size:11.5px;color:var(--c-text-4);margin-top:4px;">0 puts every qualifying employee in the mail. The attached Excel always lists everybody.</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="border-top:1px solid var(--c-border);padding-top:18px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:18px;">
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Start from (optional)</label>
+          <input type="text" class="inp ddmm-date" data-name="active_from" value="{{ dates.active_from }}" placeholder="DD/MM/YYYY"/>
+        </div>
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:600;color:var(--c-text-2);margin-bottom:7px;">Stop after (optional)</label>
+          <input type="text" class="inp ddmm-date" data-name="active_until" value="{{ dates.active_until }}" placeholder="DD/MM/YYYY"/>
+        </div>
+      </div>
+    </div>
+
+    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--c-text-1);border-top:1px solid var(--c-border);padding-top:18px;">
+      <input type="checkbox" name="enabled" value="1" {% if f_enabled %}checked{% endif %} style="width:17px;height:17px;"/>
+      Switched on — send automatically on this schedule
+    </label>
+
+    <div style="display:flex;gap:10px;">
+      <button type="submit" class="btn btn-primary">Save schedule</button>
+      <a href="{{ url_for('trackers.index') }}" class="btn btn-ghost">Cancel</a>
+    </div>
+  </form>
+</div>
+
+<script>
+  (function () {
+    var freq = document.getElementById('sf-freq'), trk = document.getElementById('sf-tracker');
+    var days = document.getElementById('sf-days'), bi = document.getElementById('sf-biweekly'),
+        mo = document.getElementById('sf-monthly'), reg = document.getElementById('sf-reg'),
+        hint = document.getElementById('sf-days-hint'), label = document.getElementById('sf-days-label');
+    function show(el, on) { el.style.display = on ? '' : 'none'; }
+    function sync() {
+      var f = freq.value;
+      show(days, f !== 'MONTHLY'); show(bi, f === 'BIWEEKLY'); show(mo, f === 'MONTHLY');
+      label.textContent = f === 'DAILY' ? 'On these days of the week' : (f === 'BIWEEKLY' ? 'On this day of the week' : 'On this day of the week');
+      hint.textContent = f === 'DAILY' ? 'Tick none to send every day.' : '';
+      show(reg, trk.value === 'REGULARIZATION');
+    }
+    freq.addEventListener('change', sync); trk.addEventListener('change', sync); sync();
+  })();
+</script>
+{% endblock %}

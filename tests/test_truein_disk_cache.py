@@ -47,8 +47,12 @@ def test_a_live_pull_is_saved_for_the_next_restart(tmp_path, monkeypatch):
     _fresh_process(monkeypatch, f)
 
     class R:
-        def raise_for_status(self): pass
+        status_code = 200
         def json(self): return {"data": [MGR], "more_rows": "0"}
+    # the pull goes through the shared 1-call-a-minute gate (throttled_get): give it a key and no waiting
+    monkeypatch.setattr(truein, "SUBSCRIPTION_KEY", "test-key")
+    monkeypatch.setattr(truein, "_MIN_GAP_S", 0)
+    monkeypatch.setattr(truein, "_last_api_call", 0.0)
     monkeypatch.setattr(truein.requests, "get", lambda *a, **k: R())
     assert truein._fetch_all_employees_raw() == [MGR]
     saved = json.loads(f.read_text())

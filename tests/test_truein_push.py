@@ -186,10 +186,12 @@ class TestEmployeePull:
         monkeypatch.setattr(truein, "_employees_cache_at", 0.0)
         monkeypatch.setattr(truein, "SUBSCRIPTION_KEY", "test-key")
         monkeypatch.setattr(truein.time, "sleep", lambda s: None)
+        monkeypatch.setattr(truein, "_last_api_call", 0.0)     # the shared 1-call-a-minute gate (throttled_get)
 
     def _resp(self, body):
         r = MagicMock()
         r.json.return_value = body
+        r.status_code = 200
         r.raise_for_status.return_value = None
         return r
 

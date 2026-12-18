@@ -99,6 +99,15 @@
                 inputmode="numeric"
                 onblur="checkGovtIdDuplicate()"/>
               <p id="aadhar-dup-feedback" style="font-size:12px;margin-top:5px;margin-bottom:0;"></p>
+            {% elif field.field_key == 'uan_number' %}
+              {# UAN is always exactly 12 characters (blank is allowed only where the designation makes it optional - toggleUAN). Keep in sync with the check in requests_bp/routes.py::_check_submittable. #}
+              <input class="inp mono" type="text" name="uan_number"
+                value="{{ val }}"
+                {% if field.is_required %}required{% endif %}
+                maxlength="12" minlength="12"
+                placeholder="12-character UAN"
+                pattern="\S{12}"
+                title="UAN must be exactly 12 characters - not more, not less"/>
             {% elif field.field_key == 'reporting_manager_name' %}
               {# Typeahead backed by Truein employee list #}
               <div style="position:relative;" id="manager-search-wrap">

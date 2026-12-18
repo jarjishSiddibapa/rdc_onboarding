@@ -1057,6 +1057,57 @@ def _sub_key_headers() -> dict:
 
 _pull_lock = threading.Lock()
 
+# ── One shared pace for every Truein attendance-API call (2026-10-29) ──────────
+# Truein allows ONE call per minute for this key, counted across all endpoints. The employee pull and
+# the HR-tracker daily-log pull (app/services/trackers.py) both go through throttled_get(), so the
+# nightly sync and a tracker run can never fire two calls too close together.
+TRUEIN_DAILY_LOG_URL = "https://api.truein.com/apis/ext/attendance/v1.0/dailyAttendanceLog"
+_MIN_GAP_S = 62
+_api_clock = threading.Lock()
+_last_api_call = 0.0
+
+
+def throttled_get(url: str, params: dict | None = None, timeout: int = 90, tries: int = 8) -> dict:
+    """GET a Truein attendance endpoint at most once per minute (process-wide); retry on 429 / network
+    errors; returns the parsed JSON body. Raises RuntimeError when Truein still refuses after `tries`."""
+    global _last_api_call
+    if not SUBSCRIPTION_KEY:
+        raise RuntimeError("Truein is not configured (TRUEIN_SUBSCRIPTION_KEY is empty).")
+    last = "no attempt made"
+    for _ in range(tries):
+        with _api_clock:
+            wait = _MIN_GAP_S - (time.time() - _last_api_call)
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                resp = requests.get(url, headers=_sub_key_headers(), params=params or {}, timeout=timeout)
+                body = resp.json()
+            except (requests.RequestException, ValueError) as exc:
+                _last_api_call = time.time()
+                last = f"{type(exc).__name__}: {exc}"
+                continue
+            _last_api_call = time.time()
+        if resp.status_code == 429 or str(body.get("code")) == "429":
+            last = "rate limited (HTTP 429)"
+            continue
+        if resp.status_code != 200 or str(body.get("code")) not in ("200", "None"):
+            raise RuntimeError(f"Truein request failed: HTTP {resp.status_code} {str(body)[:300]}")
+        return body
+    raise RuntimeError(f"Truein did not answer after {tries} tries ({last}).")
+
+
+def fetch_daily_log(day, site_name: str) -> list[dict]:
+    """Everything Truein reports when asked for `day`: that day's rows plus rows changed on it for earlier
+    dates (each row carries its own attendanceDate). Pages are followed with lastUid."""
+    rows, last_uid = [], 0
+    while True:
+        body = throttled_get(TRUEIN_DAILY_LOG_URL, {"date": day.isoformat(), "lastUid": last_uid,
+                                                    "include_absent": 1, "site_name": site_name})
+        rows += body.get("data") or []
+        if str(body.get("moreRows", "0")) != "1":
+            return rows
+        last_uid = body.get("lastUid")
+
 
 def _fetch_all_employees_raw() -> list[dict]:
     """Return the full raw employee list from Truein (all pages), cached for 3 hours."""
@@ -1080,9 +1131,7 @@ def _pull_all_employees(now: float) -> list[dict]:
     last_uid = ""
     while True:
         params = {"lastUid": last_uid} if last_uid else {}
-        resp = requests.get(TRUEIN_EMPLOYEES_URL, headers=_sub_key_headers(), params=params, timeout=30)
-        resp.raise_for_status()
-        body = resp.json()
+        body = throttled_get(TRUEIN_EMPLOYEES_URL, params)     # shared 1-call-per-minute pace
         items = body.get("data", [])
         all_items.extend(items if isinstance(items, list) else [])
 
@@ -1092,7 +1141,6 @@ def _pull_all_employees(now: float) -> list[dict]:
         if not new_last_uid or new_last_uid == last_uid:
             break
         last_uid = new_last_uid
-        time.sleep(_PAGE_DELAY_S)
 
     _employees_cache = all_items
     _employees_cache_at = now

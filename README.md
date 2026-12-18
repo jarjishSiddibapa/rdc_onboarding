@@ -50,7 +50,7 @@ app/
   integrations/     truein.py (attendance push), zinghr.py (headcount), dvt.py (production volume)
   services/         headcount reconciliation, staffing norms, plant matching, digest e-mail
   templates/ static/
-tests/              362 pytest tests (in-memory SQLite, no MySQL needed)
+tests/              830+ pytest tests (in-memory SQLite, no MySQL needed)
 seed.py             creates tables, the admin user, plants, designations and form fields
 seed_demo.py        fictional users and requests for demos and screenshots
 *.py (root)         one-off migration and backfill scripts
